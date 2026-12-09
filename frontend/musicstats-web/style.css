@@ -1,0 +1,23 @@
+:root{font:16px/1.5 "Segoe UI",Roboto,sans-serif;color:#21352e;background:#f6f7f3}*{box-sizing:border-box}body{margin:0}main{max-width:1120px;padding:24px clamp(16px,4vw,48px) 60px;margin:auto}header,nav,li{display:flex;align-items:center;gap:12px}header{justify-content:space-between;font-weight:700;color:#285d4f;border-bottom:1px solid #cbd6cc;padding-bottom:14px}h1{font-size:clamp(34px,6vw,58px);letter-spacing:-.05em;margin:28px 0 12px}nav{flex-wrap:wrap;margin-bottom:26px}button,select{font:inherit;background:white;color:inherit;border:1px solid #ccd6cf;border-radius:8px;padding:6px 12px;cursor:pointer}button[aria-pressed=true]{background:#285d4f;color:white}select{max-width:100%;margin-left:auto}.metrics,.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:12px}.metrics div,section{background:white;border:1px solid #d5ded6;border-radius:12px;padding:16px}strong,small{display:block}strong{font-size:25px}small,p{color:#496257}.grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));margin:16px 0}h2{font-size:19px;margin:0 0 12px}ul{margin:0;padding:0;max-height:320px;overflow:auto}li{justify-content:space-between;align-items:baseline;padding:7px 0;border-top:1px solid #e8eee8}li span,li b{overflow-wrap:anywhere}li b{text-align:right;font-size:14px}.plot{height:185px}
+
+.artist-search {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 6px 12px;
+  font: inherit;
+  color: inherit;
+  background: white;
+  border: 1px solid #ccd6cf;
+  border-radius: 8px;
+}
+.artist-results { max-height: 320px; overflow: auto; }
+.artist-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.artist-table th, .artist-table td {
+  padding: 7px 4px;
+  border-bottom: 1px solid #e8eee8;
+  text-align: right;
+}
+.artist-table th:first-child { text-align: left; overflow-wrap: anywhere; }
+.artist-table tbody th { font-weight: normal; }
+.artist-table td:last-child { white-space: nowrap; }
+.artist-table thead th { position: sticky; top: 0; background: white; }
