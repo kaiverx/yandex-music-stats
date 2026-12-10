@@ -2,7 +2,7 @@
 
 import argparse
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -16,18 +16,26 @@ from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 from musicstats import connect, ingest, normalize, store_event
-from app.services.stats import artist_detail, statistics, track_key
+from app.services.stats import artist_detail, personal_track_chart, statistics, track_key
 
 
 ASSET_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                ".css": "text/css; charset=utf-8"}
 
 
-def ordered_events(db, device=None, limit=None):
+def ordered_events(db, device=None, limit=None, since=None):
     order = "DESC" if limit is not None else "ASC"
-    where = " WHERE json_extract(body, '$.device_id') = ?" if device else ""
+    filters, params = [], []
+    if device:
+        filters.append("json_extract(body, '$.device_id') = ?")
+        params.append(device)
+    if since is not None:
+        filters.append("json_extract(body, '$.occurred_at') >= ?")
+        params.append(since.isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+    where = " WHERE " + " AND ".join(filters) if filters else ""
     tail = " LIMIT ?" if limit is not None else ""
-    params = ([device] if device else []) + ([limit] if limit is not None else [])
+    if limit is not None:
+        params.append(limit)
     for (body,) in db.execute(
         f"SELECT body FROM events{where} ORDER BY json_extract(body, '$.occurred_at') {order}, seq {order}{tail}",
         params,
@@ -109,6 +117,9 @@ def make_handler(database, assets):
                             raise ValueError("Missing artist")
                         stats = statistics(ordered_events(db), datetime.now(timezone.utc), timezone.utc, "all")
                         result = artist_detail(stats, artist)
+                    elif url.path == "/api/v1/stats/chart":
+                        now = datetime.now(timezone.utc)
+                        result = personal_track_chart(ordered_events(db, device, since=now - timedelta(days=14)), now)
                     else:
                         self.send_error(HTTPStatus.NOT_FOUND)
                         return

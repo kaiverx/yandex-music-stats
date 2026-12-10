@@ -61,7 +61,7 @@ Section
     ${If} $NoShortcuts != 1
         CreateShortcut "$SMPROGRAMS\MusicStats.lnk" "$INSTDIR\app\MusicStats.exe"
         WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "DisplayName" "MusicStats"
-        WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "DisplayVersion" "0.1.1"
+        WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "DisplayVersion" "0.1.2"
         WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "InstallLocation" "$INSTDIR"
         WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "UninstallString" '"$INSTDIR\Uninstall.exe"'
         WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "DisplayIcon" "$INSTDIR\app\MusicStats.exe"

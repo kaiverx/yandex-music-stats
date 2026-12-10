@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
-internal sealed record PlayerLayout(Rectangle Track, bool CenterTrack, Rectangle Session, Rectangle Artist, string? ArtistName)
+internal sealed record PlayerLayout(Rectangle Track, Rectangle TrackRank, Rectangle Session, Rectangle Artist, string? ArtistName)
 {
     internal static PlayerLayout For(Rectangle area, int dpi, string title)
     {
@@ -16,27 +16,35 @@ internal sealed record PlayerLayout(Rectangle Track, bool CenterTrack, Rectangle
             ? title[..suffix].Trim() : null;
 
         var track = Rectangle.Empty;
+        var trackRank = Rectangle.Empty;
         if (wave && wide && area.Height >= Pixels(650))
         {
             // Below the transport controls on the wave screen.
             int width = Pixels(460);
             int center = (sidebarWidth + area.Width) / 2 + (area.Width - sidebarWidth) / 6;
             track = new(area.Left + center - width / 2, area.Top + area.Height * 86 / 100, width, Pixels(23));
+            trackRank = new(track.X, track.Top - Pixels(16), width, Pixels(21));
         }
         else if (!wave && wide && area.Height >= Pixels(620))
         {
-            // The compact player footer has an inset band immediately above it.
-            track = new(area.Left + sidebarWidth + Pixels(20), area.Bottom - Pixels(118), Pixels(460), Pixels(23));
+            // Use the blank space between the heart and the right-hand player controls.
+            int width = Pixels(174);
+            int left = area.Right - Pixels(365);
+            if (area.Width >= Pixels(1160))
+            {
+                track = new(left, area.Bottom - Pixels(58), width, Pixels(20));
+                trackRank = new(left, area.Bottom - Pixels(39), width, Pixels(19));
+            }
         }
 
         var session = wide && area.Height >= Pixels(650)
             ? new Rectangle(area.Left + Pixels(23), area.Bottom - Pixels(112), Pixels(193), Pixels(24))
             : Rectangle.Empty;
-        // The right side of the artist header leaves the artist's controls on the left clear.
+        // The line between the public listener count and the artist controls.
         var artist = artistName is not null && wide && area.Height >= Pixels(540)
-            ? new Rectangle(area.Right - Pixels(492), area.Top + Pixels(49), Pixels(464), Pixels(24))
+            ? new Rectangle(area.Left + Pixels(478), area.Top + Pixels(225), Pixels(360), Pixels(24))
             : Rectangle.Empty;
-        return new(track, wave, session, artist, artistName);
+        return new(track, trackRank, session, artist, artistName);
     }
 }
 
@@ -53,8 +61,7 @@ internal static class PlayerWindow
             if (process.ProcessName is not ("Яндекс Музыка" or "YandexMusic" or "Yandex Music") ||
                 !GetWindowRect(window, out var bounds))
                 return default;
-            var area = Rectangle.Intersect(Screen.FromHandle(window).WorkingArea,
-                Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom));
+            var area = Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
             int dpi = (int)GetDpiForWindow(window);
             var title = new StringBuilder(512);
             GetWindowText(window, title, title.Capacity);

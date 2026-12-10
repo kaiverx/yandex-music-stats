@@ -1,6 +1,6 @@
 import os
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -11,7 +11,7 @@ from pymongo.errors import DuplicateKeyError
 from pymongo.write_concern import WriteConcern
 
 from .models.contract import normalize
-from .services.stats import artist_detail, statistics, track_key
+from .services.stats import artist_detail, personal_track_chart, statistics, track_key
 
 
 class MusicEvent(BaseModel):
@@ -96,6 +96,16 @@ def track_stats(title: str = Query(min_length=1), artist: str = ""):
 def artist_stats(artist: str = Query(min_length=1)):
     rows = app.state.events.find({}, {"_id": 0}).sort([("occurred_at", ASCENDING), ("_id", ASCENDING)])
     return artist_detail(statistics(rows, datetime.now(timezone.utc), timezone.utc, "all"), artist)
+
+
+@app.get("/api/v1/stats/chart")
+def track_chart(device_id: str | None = None):
+    now = datetime.now(timezone.utc)
+    filters = {"occurred_at": {"$gte": now - timedelta(days=14)}}
+    if device_id:
+        filters["device_id"] = device_id
+    rows = app.state.events.find(filters, {"_id": 0}).sort([("occurred_at", ASCENDING), ("_id", ASCENDING)])
+    return personal_track_chart(rows, now)
 
 
 @app.get("/api/v1/stats")

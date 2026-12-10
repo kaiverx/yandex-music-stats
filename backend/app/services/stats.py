@@ -22,7 +22,56 @@ def artist_detail(stats, artist):
     return {"artist": artist.strip(), "count": 0, "listened_ms": 0, "rank": None}
 
 
-def statistics(rows, now, zone, period, *, only_track=None):
+def personal_track_chart(rows, now):
+    """Compare two adjacent, equal seven-day windows by the start of each listen."""
+    split = now - timedelta(days=7)
+    earliest = split - timedelta(days=7)
+    recent, previous = {}, {}
+
+    def collect(event, elapsed):
+        started = event["occurred_at"]
+        if started < earliest or not event.get("title"):
+            return
+        key = track_key(event["title"], event.get("artist"))
+        period = recent if started >= split else previous
+        tally = period.setdefault(key, dict(title=event["title"], artist=event.get("artist"),
+                                           count=0, listened_ms=0))
+        tally["count"] += elapsed >= 30000
+        tally["listened_ms"] += elapsed
+
+    statistics(rows, now, now.tzinfo, "all", on_play=collect)
+
+    def ranked(period):
+        ordered = sorted(
+            ((key, tally) for key, tally in period.items() if tally["count"]),
+            key=lambda item: (-item[1]["count"], -item[1]["listened_ms"], item[0][0], sorted(item[0][1])),
+        )
+        result = {}
+        last_score = None
+        rank = 0
+        for position, (key, tally) in enumerate(ordered, 1):
+            score = tally["count"], tally["listened_ms"]
+            if score != last_score:
+                last_score, rank = score, position
+            result[key] = {**tally, "rank": rank}
+        return result
+
+    old_chart = ranked(previous)
+    chart = ranked(recent)
+    entries = []
+    for key, entry in chart.items():
+        old_rank = old_chart.get(key, {}).get("rank")
+        entries.append({**entry, "previous_rank": old_rank,
+                        "change": old_rank - entry["rank"] if old_rank is not None else None})
+    for key, entry in old_chart.items():
+        if key not in chart:
+            current = recent.get(key, {})
+            entries.append({**entry, "rank": None, "previous_rank": entry["rank"], "change": None,
+                            "count": current.get("count", 0), "listened_ms": current.get("listened_ms", 0)})
+    return entries
+
+
+def statistics(rows, now, zone, period, *, only_track=None, on_play=None):
     today = now.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
     start = {"all": None, "day": today, "week": today - timedelta(days=today.weekday()),
              "month": today.replace(day=1), "year": today.replace(month=1, day=1)}[period]
@@ -50,6 +99,8 @@ def statistics(rows, now, zone, period, *, only_track=None):
         artist = first.get("artist")
         track = (artist or "", title)
         elapsed = play["ms"]
+        if on_play is not None:
+            on_play(first, elapsed)
         totals["started"] += 1
         totals["listened_ms"] += elapsed
         if elapsed:

@@ -21,3 +21,11 @@
 .artist-table tbody th { font-weight: normal; }
 .artist-table td:last-child { white-space: nowrap; }
 .artist-table thead th { position: sticky; top: 0; background: white; }
+.track-chart { margin-top: 16px; }
+.track-chart h2 { margin-bottom: 4px; }
+.track-chart p { margin: 0 0 12px; }
+.track-chart .artist-search { max-width: 360px; }
+.track-chart-table { min-width: 440px; }
+.track-chart-table td { white-space: nowrap; }
+.track-chart-table td.rank-up { color: #197041; font-weight: 700; }
+.track-chart-table td.rank-down { color: #a7342c; font-weight: 700; }

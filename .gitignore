@@ -20,3 +20,5 @@ MusicStats_technical_handoff.docx
 *.key
 *.pfx
 *.keystore
+/app/
+/Uninstall.exe

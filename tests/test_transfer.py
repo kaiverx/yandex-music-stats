@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from musicstats import connect, ingest, push
-from app.services.stats import artist_detail, statistics, track_key
+from app.services.stats import artist_detail, personal_track_chart, statistics, track_key
 
 
 def event(i, kind="TRACK_STARTED", seconds=0):
@@ -90,6 +90,26 @@ class Transfer(unittest.TestCase):
 
 
 class Stats(unittest.TestCase):
+    def test_personal_chart_moves_tracks_and_marks_new_and_dropped(self):
+        now = datetime(2025, 1, 15, tzinfo=timezone.utc)
+        fixtures = [
+            (12, "A", "One, Two", 60), (11, "B", "Other", 50),
+            (10, "B", "Other", 50), (9, "C", "Other", 40),
+            (6, "A", "Two feat. One", 60), (5, "A", "One, Two", 50),
+            (4, "B", "Other", 50), (3, "D", "New", 35),
+            (2, "C", "Other", 10),
+        ]
+        rows = []
+        for days, title, artist, duration in fixtures:
+            at = now - timedelta(days=days)
+            rows.extend([dict(event(len(rows)), title=title, artist=artist, occurred_at=at),
+                         dict(event(len(rows) + 1, "TRACK_ENDED"), title=title, artist=artist,
+                              occurred_at=at + timedelta(seconds=duration))])
+        chart = personal_track_chart(rows, now)
+        self.assertEqual([(t["title"], t["rank"], t["change"], t["count"], t["listened_ms"]) for t in chart],
+                         [("A", 1, 1, 2, 110000), ("B", 2, -1, 1, 50000),
+                          ("D", 3, None, 1, 35000), ("C", None, None, 0, 10000)])
+
     def test_artist_rank_uses_listening_time_and_preserves_ties(self):
         stats = {"artist_stats": [
             {"artist": "Алиса", "count": 10, "listened_ms": 40000},

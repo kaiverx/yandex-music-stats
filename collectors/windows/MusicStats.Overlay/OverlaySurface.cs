@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 
 internal sealed class OverlaySurface : Form
 {
-    internal sealed record Caption(Rectangle Area, string Text, bool Center = false);
+    internal sealed record Caption(Rectangle Area, string Text, bool Center = false, Color? Ink = null);
     private Caption[] previous = [];
     private int previousDpi;
 
@@ -59,7 +59,8 @@ internal sealed class OverlaySurface : Form
                         if (x != 0 || y != 0)
                             graphics.DrawString(caption.Text, font, shadow,
                                 new Rectangle(rect.X + x, rect.Y + y, rect.Width, rect.Height), format);
-                graphics.DrawString(caption.Text, font, text, rect, format);
+                using var customInk = caption.Ink is { } ink ? new SolidBrush(ink) : null;
+                graphics.DrawString(caption.Text, font, customInk ?? text, rect, format);
             }
         }
 

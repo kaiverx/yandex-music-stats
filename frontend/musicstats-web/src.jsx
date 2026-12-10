@@ -18,7 +18,8 @@ function Plot({values,labels,title}) {
 function Rows({title,rows,empty='Пока нет данных'}) {
   return <section><h2>{title}</h2>{rows.length ? <ul>{rows.map(([label,value],i)=><li key={i}><span>{label}</span><b>{value}</b></li>)}</ul> : <p>{empty}</p>}</section>
 }
-function artistDuration(milliseconds) {
+function listeningDuration(milliseconds) {
+  if (milliseconds === 0) return '0 с'
   const seconds = Math.floor(milliseconds / 1000)
   if (seconds === 0) return '< 1 с'
   const hours = Math.floor(seconds / 3600)
@@ -37,23 +38,51 @@ function Artists({artists, query, onQueryChange}) {
       <table className="artist-table">
         <thead><tr><th scope="col">Исполнитель</th><th scope="col">Прослушивания</th><th scope="col">Время</th></tr></thead>
         <tbody>{shown.map(({artist,count,listened_ms}) => <tr key={artist}>
-          <th scope="row">{artist}</th><td>{fmt.format(count)}</td><td>{artistDuration(listened_ms)}</td>
+          <th scope="row">{artist}</th><td>{fmt.format(count)}</td><td>{listeningDuration(listened_ms)}</td>
         </tr>)}</tbody>
       </table>
     </div> : <p>{search ? 'Исполнитель не найден' : 'Пока нет данных'}</p>}
+  </section>
+}
+function TrackChart({tracks, query, onQueryChange}) {
+  const search = query.trim().toLocaleLowerCase('ru-RU')
+  const shown = tracks.filter(({title,artist}) =>
+    [title,artist].filter(Boolean).join(' ').toLocaleLowerCase('ru-RU').includes(search))
+  return <section className="track-chart">
+    <h2>Личный топ треков</h2>
+    <p>Последние 7 дней в сравнении с предыдущими 7 днями</p>
+    <input className="artist-search" type="search" aria-label="Найти трек в топе"
+      placeholder="Найти трек или исполнителя" value={query} onChange={event => onQueryChange(event.target.value)} />
+    {shown.length ? <div className="artist-results">
+      <table className="artist-table track-chart-table">
+        <thead><tr><th scope="col">Трек</th><th scope="col">Место</th><th scope="col">Изменение</th>
+          <th scope="col">Прослушивания</th><th scope="col">Время</th></tr></thead>
+        <tbody>{shown.map(({title,artist,rank,previous_rank,change,count,listened_ms}) => <tr key={JSON.stringify([title,artist])}>
+          <th scope="row">{title}{artist && <small>{artist}</small>}</th>
+          <td>{rank ?? '—'}</td>
+          <td className={change > 0 ? 'rank-up' : change < 0 ? 'rank-down' : undefined}>
+            {rank === null ? `Выбыл с №${previous_rank}` : change === null ? 'Новый' :
+              change > 0 ? `↑${change}` : change < 0 ? `↓${Math.abs(change)}` : '—'}
+          </td>
+          <td>{fmt.format(count)}</td><td>{listeningDuration(listened_ms)}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <p>{search ? 'Трек не найден' : 'Пока нет прослушиваний для топа'}</p>}
   </section>
 }
 function App() {
   const [period,P]=useState('week'),[device,D]=useState(''),[revision,R]=useState(0)
   const [data,set]=useState(null),[error,E]=useState('')
   const [artistQuery,setArtistQuery]=useState('')
+  const [trackQuery,setTrackQuery]=useState('')
   useEffect(()=>{
     const request=new AbortController()
     const get=async path=>{const res=await fetch('/api/v1/'+path,{signal:request.signal}); if(!res.ok) throw Error('HTTP '+res.status); return res.json()}
     const filter=new URLSearchParams(device?{device_id:device}:{})
     const stats=new URLSearchParams(filter); stats.set('period',period);stats.set('tz',Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
     E('');set(null)
-    Promise.all([get('stats?'+stats),get('events?'+filter),get('devices')]).then(([s,h,d])=>set({s,h,d})).catch(e=>{if(!request.signal.aborted) E(e.message)})
+    Promise.all([get('stats?'+stats),get('events?'+filter),get('devices'),get('stats/chart?'+filter)])
+      .then(([s,h,d,chart])=>set({s,h,d,chart})).catch(e=>{if(!request.signal.aborted) E(e.message)})
     return ()=>request.abort()
   },[period,device,revision])
   const s=data?.s
@@ -62,7 +91,8 @@ function App() {
   <select aria-label="Устройство" value={device} onChange={e=>D(e.target.value)}><option value="">Все устройства</option>{(data?.d || (device?[device]:[])).map(d=><option key={d}>{d}</option>)}</select></nav>
   {error?<p role="alert">Сервер недоступен · {error}</p>:!s?<p>Загрузка…</p>:<>
   <div className="metrics">{[['Время',fmt.format(Math.round(s.listened_ms/60000))+' мин'],['Прослушивания',s.listens],['Уникальные треки',s.unique_tracks],['Исполнители',s.unique_artists],['Вероятные скипы',s.skips],['Полные',s.complete+' / '+s.started],['Повторы',s.repeats+' / '+s.listens]].map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
-  <div className="grid"><Rows title="Топ треков" rows={s.top_tracks.map(t=>[[t.artist,t.title].filter(Boolean).join(' — '),t.count])}/>
+  <TrackChart tracks={data.chart} query={trackQuery} onQueryChange={setTrackQuery}/>
+  <div className="grid"><Rows title="Топ треков за выбранный период" rows={s.top_tracks.map(t=>[[t.artist,t.title].filter(Boolean).join(' — '),t.count])}/>
   <Artists artists={s.artist_stats ?? []} query={artistQuery} onQueryChange={setArtistQuery}/>
   <Plot title="По часу начала" values={s.hours} labels={s.hours.map((_,i)=>i)}/>
   <Plot title="По дню недели" values={s.weekdays} labels={['Пн','Вт','Ср','Чт','Пт','Сб','Вс']}/>

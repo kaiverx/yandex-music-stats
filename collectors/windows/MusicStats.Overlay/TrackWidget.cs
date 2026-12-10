@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Windows.Media.Control;
 
 internal sealed class TrackWidget : IDisposable
@@ -23,6 +24,13 @@ internal sealed class TrackWidget : IDisposable
     private ArtistStats? artistStats;
     private long nextTrackRequest;
     private long nextArtistRequest;
+    private long nextChartRequest;
+    private long nextRowsRead;
+    private Dictionary<string, ChartEntry> chartByTrack = new(StringComparer.Ordinal);
+    private Dictionary<string, ChartEntry> chartByRow = new(StringComparer.Ordinal);
+    private Task<ArtistTrackRow[]>? rowsRead;
+    private (IntPtr Handle, Rectangle Area, int Dpi, string Title) rowsFor;
+    private ArtistTrackRow[] rows = [];
     private bool enabled;
     private bool reading;
     private bool disposed;
@@ -64,6 +72,16 @@ internal sealed class TrackWidget : IDisposable
             await ReadPlayback(now, foreground.Handle != IntPtr.Zero);
             if (disposed || foreground.Handle == IntPtr.Zero) return;
             var layout = PlayerLayout.For(foreground.Area, foreground.Dpi, foreground.Title);
+            if (now >= nextChartRequest)
+            {
+                nextChartRequest = now + 15_000;
+                var chart = await GetStats<ChartEntry[]>("api/v1/stats/chart");
+                if (chart is not null)
+                {
+                    chartByTrack = UniqueKeys(chart, entry => TrackIdentity(entry.Title, entry.Artist));
+                    chartByRow = UniqueKeys(chart, entry => NormalizeCredit($"{entry.Artist} {entry.Title}"));
+                }
+            }
 
             if (layout.ArtistName != currentArtist)
             {
@@ -79,19 +97,93 @@ internal sealed class TrackWidget : IDisposable
             if (disposed || !enabled || PlayerWindow.Foreground() != foreground) return;
 
             string track = trackStats is { } stats
-                ? $"Прослушиваний: {stats.Listens}  ·  Прослушано: {Duration(stats.ListenedMilliseconds)}" : "";
+                ? $"{stats.Listens} просл.  ·  {Duration(stats.ListenedMilliseconds)}" : "";
             string session = $"Сессия: {Duration(listening.Milliseconds)}";
             string artist = artistStats is { } history && currentArtist is not null
                 ? history.Rank is int rank
-                    ? $"{currentArtist}  ·  {Duration(history.ListenedMilliseconds)}  ·  №{rank} по времени"
-                    : $"{currentArtist}  ·  В твоей истории пока 0 с"
+                    ? $"Личный топ №{rank}  ·  {Duration(history.ListenedMilliseconds)}"
+                    : "В твоей истории пока 0 с"
                 : "";
-            surface.Present(foreground.Area, foreground.Dpi,
-                new(layout.Track, track, Center: layout.CenterTrack),
-                new(layout.Session, session), new(layout.Artist, artist));
+            var captions = new List<OverlaySurface.Caption>
+            {
+                new(layout.Track, track, Center: true),
+                new(layout.Session, session), new(layout.Artist, artist)
+            };
+            if (currentTrack is { } playing &&
+                chartByTrack.TryGetValue(TrackIdentity(playing.Title, playing.Artist), out var active))
+                captions.Add(new(layout.TrackRank, $"7 дней: {RankLabel(active)}", Center: true, Ink: MovementColor(active)));
+
+            if (layout.ArtistName is not null && chartByRow.Count > 0)
+                AddArtistRows(foreground, now, captions);
+
+            var visible = Rectangle.Intersect(foreground.Area, Screen.FromHandle(foreground.Handle).WorkingArea);
+            surface.Present(visible, foreground.Dpi, captions.Where(caption => visible.Contains(caption.Area)).ToArray());
         }
         finally { reading = false; }
     }
+
+    private void AddArtistRows((IntPtr Handle, Rectangle Area, int Dpi, string Title) foreground,
+                               long now, List<OverlaySurface.Caption> captions)
+    {
+        if (rowsRead?.IsCompleted == true)
+        {
+            rows = rowsFor == foreground && rowsRead.IsCompletedSuccessfully ? rowsRead.Result : [];
+            rowsRead = null;
+        }
+        if (rowsFor != foreground) rows = [];
+        if (rowsRead is null && (rowsFor != foreground || now >= nextRowsRead))
+        {
+            rowsFor = foreground;
+            nextRowsRead = now + 4_000;
+            rowsRead = Task.Run(() => ArtistTrackRows.Read(foreground.Area, foreground.Dpi));
+        }
+        if (rows.Length == 0) return;
+        using var font = new Font("Segoe UI", 14 * foreground.Dpi / 96f, FontStyle.Bold, GraphicsUnit.Pixel);
+        foreach (var row in rows)
+        {
+            if (chartByRow.TryGetValue(NormalizeCredit(row.AccessibleName), out var match) &&
+                TextRenderer.MeasureText(match.Title, font).Width <= row.TitleSpace)
+                captions.Add(new(row.Area, $"{RankLabel(match, compact: true)} · {match.Count}× · {ClockDuration(match.ListenedMilliseconds)}",
+                    Ink: MovementColor(match)));
+        }
+    }
+
+    private static Dictionary<string, ChartEntry> UniqueKeys(ChartEntry[] chart, Func<ChartEntry, string> key) =>
+        chart.GroupBy(key, StringComparer.Ordinal).Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal);
+
+    private static string NormalizeCredit(string text) => Regex.Replace(text.Trim().Normalize(), @"\s+", " ").ToUpperInvariant();
+
+    private static string TrackIdentity(string title, string? artist)
+    {
+        var credits = Regex.Split(artist ?? "", @"[,;]|\s+(?:feat(?:uring)?|ft)\.?\s+", RegexOptions.IgnoreCase)
+            .Select(NormalizeCredit).Where(credit => credit.Length > 0).Distinct().Order(StringComparer.Ordinal);
+        return NormalizeCredit(title) + "\n" + string.Join("\n", credits);
+    }
+
+    private static string RankLabel(ChartEntry entry, bool compact = false) => entry.Rank is int rank
+        ? $"№{rank}" + (entry.Change switch
+        {
+            > 0 => $" ↑{entry.Change}",
+            < 0 => $" ↓{-entry.Change}",
+            null => compact ? " нов." : " новый",
+            _ => " —"
+        })
+        : compact ? "вне топа" : $"вне топа (был №{entry.PreviousRank})";
+
+    private static string ClockDuration(long milliseconds)
+    {
+        long seconds = milliseconds / 1000;
+        return seconds >= 3600 ? $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}" :
+            $"{seconds / 60}:{seconds % 60:00}";
+    }
+
+    private static Color? MovementColor(ChartEntry entry) => entry.Change switch
+    {
+        > 0 => Color.FromArgb(153, 249, 183),
+        < 0 => Color.FromArgb(255, 171, 168),
+        _ => null
+    };
 
     private async Task ReadPlayback(long now, bool visible)
     {
@@ -168,6 +260,9 @@ internal sealed class TrackWidget : IDisposable
     private sealed record TrackStats(int Listens,
         [property: JsonPropertyName("listened_ms")] long ListenedMilliseconds);
     private sealed record ArtistStats(int? Rank,
+        [property: JsonPropertyName("listened_ms")] long ListenedMilliseconds);
+    private sealed record ChartEntry(string Title, string? Artist, int? Rank, int? Change, int Count,
+        [property: JsonPropertyName("previous_rank")] int? PreviousRank,
         [property: JsonPropertyName("listened_ms")] long ListenedMilliseconds);
 }
 
