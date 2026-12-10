@@ -2,6 +2,7 @@ Unicode true
 Name "MusicStats"
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Programs\MusicStats"
+InstallDirRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 ShowInstDetails nevershow
@@ -13,6 +14,8 @@ ShowInstDetails nevershow
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\app\MusicStats.exe"
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckDirectory
+!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -39,7 +42,18 @@ Function .onInit
     Call CheckRunning
 FunctionEnd
 
+Function CheckDirectory
+    IfFileExists "$INSTDIR\app\MusicStats.deps.json" accepted
+    IfFileExists "$INSTDIR\app\*.*" occupied
+    IfFileExists "$INSTDIR\Uninstall.exe" occupied accepted
+    occupied:
+        MessageBox MB_OK|MB_ICONEXCLAMATION "В этой папке уже есть другое приложение. Выберите отдельную папку для MusicStats." /SD IDOK
+        Abort
+    accepted:
+FunctionEnd
+
 Section
+    Call CheckDirectory
     SetOutPath "$INSTDIR\app"
     SetOverwrite on
     File /r "${STAGE}\*"
@@ -47,7 +61,8 @@ Section
     ${If} $NoShortcuts != 1
         CreateShortcut "$SMPROGRAMS\MusicStats.lnk" "$INSTDIR\app\MusicStats.exe"
         WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "DisplayName" "MusicStats"
-        WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "DisplayVersion" "0.1.0"
+        WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "DisplayVersion" "0.1.1"
+        WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "InstallLocation" "$INSTDIR"
         WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "UninstallString" '"$INSTDIR\Uninstall.exe"'
         WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "DisplayIcon" "$INSTDIR\app\MusicStats.exe"
     ${EndIf}
@@ -63,6 +78,9 @@ Section "Uninstall"
     RMDir /r "$INSTDIR\app"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir "$INSTDIR"
-    Delete "$SMPROGRAMS\MusicStats.lnk"
-    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats"
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats" "InstallLocation"
+    ${If} $0 == "$INSTDIR"
+        Delete "$SMPROGRAMS\MusicStats.lnk"
+        DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicStats"
+    ${EndIf}
 SectionEnd

@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 from musicstats import connect, ingest, normalize, store_event
-from app.services.stats import statistics, track_key
+from app.services.stats import artist_detail, statistics, track_key
 
 
 ASSET_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -103,6 +103,12 @@ def make_handler(database, assets):
                         stats = statistics(ordered_events(db), datetime.now(timezone.utc), timezone.utc, "all",
                                            only_track=track_key(title, parameter("artist")))
                         result = {field: stats[field] for field in ("listens", "complete", "listened_ms")}
+                    elif url.path == "/api/v1/stats/artist":
+                        artist = parameter("artist")
+                        if not artist:
+                            raise ValueError("Missing artist")
+                        stats = statistics(ordered_events(db), datetime.now(timezone.utc), timezone.utc, "all")
+                        result = artist_detail(stats, artist)
                     else:
                         self.send_error(HTTPStatus.NOT_FOUND)
                         return

@@ -12,6 +12,16 @@ def track_key(title, artist):
     return (title or "").strip().casefold(), frozenset(credits)
 
 
+def artist_detail(stats, artist):
+    key = artist.strip().casefold()
+    entries = stats["artist_stats"]
+    for entry in entries:
+        if entry["artist"].casefold() == key:
+            rank = 1 + sum(other["listened_ms"] > entry["listened_ms"] for other in entries)
+            return {**entry, "rank": rank}
+    return {"artist": artist.strip(), "count": 0, "listened_ms": 0, "rank": None}
+
+
 def statistics(rows, now, zone, period, *, only_track=None):
     today = now.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
     start = {"all": None, "day": today, "week": today - timedelta(days=today.weekday()),

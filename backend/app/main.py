@@ -11,7 +11,7 @@ from pymongo.errors import DuplicateKeyError
 from pymongo.write_concern import WriteConcern
 
 from .models.contract import normalize
-from .services.stats import statistics, track_key
+from .services.stats import artist_detail, statistics, track_key
 
 
 class MusicEvent(BaseModel):
@@ -90,6 +90,12 @@ def track_stats(title: str = Query(min_length=1), artist: str = ""):
     result = statistics(rows, datetime.now(timezone.utc), timezone.utc, "all",
                         only_track=track_key(title, artist))
     return {field: result[field] for field in ("listens", "complete", "listened_ms")}
+
+
+@app.get("/api/v1/stats/artist")
+def artist_stats(artist: str = Query(min_length=1)):
+    rows = app.state.events.find({}, {"_id": 0}).sort([("occurred_at", ASCENDING), ("_id", ASCENDING)])
+    return artist_detail(statistics(rows, datetime.now(timezone.utc), timezone.utc, "all"), artist)
 
 
 @app.get("/api/v1/stats")

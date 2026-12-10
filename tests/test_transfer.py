@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from musicstats import connect, ingest, push
-from app.services.stats import statistics, track_key
+from app.services.stats import artist_detail, statistics, track_key
 
 
 def event(i, kind="TRACK_STARTED", seconds=0):
@@ -90,6 +90,16 @@ class Transfer(unittest.TestCase):
 
 
 class Stats(unittest.TestCase):
+    def test_artist_rank_uses_listening_time_and_preserves_ties(self):
+        stats = {"artist_stats": [
+            {"artist": "Алиса", "count": 10, "listened_ms": 40000},
+            {"artist": "Боб", "count": 2, "listened_ms": 60000},
+            {"artist": "Виктор", "count": 1, "listened_ms": 60000},
+        ]}
+        self.assertEqual(artist_detail(stats, "  боб ")["rank"], 1)
+        self.assertEqual(artist_detail(stats, "Алиса")["rank"], 3)
+        self.assertIsNone(artist_detail(stats, "Гость")["rank"])
+
     def test_track_totals_match_reordered_credits_without_counting_other_artists(self):
         rows = [
             dict(event(1), artist="Алиса, Боб"),
