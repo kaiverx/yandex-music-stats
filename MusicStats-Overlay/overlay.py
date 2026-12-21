@@ -1,4 +1,5 @@
 """Non-activating player overlay and a reusable inline preview."""
+import ctypes
 from ctypes import wintypes
 import math
 import ntpath
@@ -84,6 +85,16 @@ class Floating(QWidget):
             self.setAttribute(Qt.WA_ShowWithoutActivating)
             self.setAttribute(Qt.WA_QuitOnClose, False)
         self.setFocusPolicy(Qt.NoFocus)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if sys.platform == 'win32' and self.isWindow() and QApplication.platformName() == 'windows':
+            # Qt 5 can omit WS_EX_NOACTIVATE on layered tool windows.
+            user = ctypes.windll.user32
+            hwnd = wintypes.HWND(int(self.winId()))
+            style = user.GetWindowLongW(hwnd, -20)  # GWL_EXSTYLE
+            if not style & 0x08000000:
+                user.SetWindowLongW(hwnd, -20, style | 0x08000000)
 
     def nativeEvent(self, event_type, message):
         if sys.platform == 'win32' and event_type in (b'windows_generic_MSG', b'windows_dispatcher_MSG'):
@@ -436,13 +447,8 @@ class Overlay(QObject):
                 self.configure()
             else:
                 self.message.setText('Не получилось выбрать окно. Повтори привязку и переключись на плеер.')
-        # Windows can transfer foreground to a tool window on mouse-down.
-        # Keep it alive until the release reaches the button.
-        if self.target and isinstance(self.source, Foreground):
-            active = self.source.active()
-            if any(w.isVisible() and int(w.winId()) == active for w in (self.bubble, self.panel)):
-                return
-        target = self.source.read(screens, self.bound)
+        handles = tuple(int(w.winId()) for w in (self.bubble, self.panel) if w.isVisible())
+        target = self.source.read(screens, self.bound, previous=self.target, overlay_hwnds=handles)
         if target is None or target.area.width() < BUBBLE[0]+16 or target.area.height() < BUBBLE[1]+16:
             if self.target:
                 self.hide_all()

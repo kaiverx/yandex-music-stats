@@ -85,8 +85,12 @@ class Foreground:
         finally:
             self.close(handle)
 
-    def read(self, screens, bound='', capture=False):
+    def read(self, screens, bound='', capture=False, *, previous=None, overlay_hwnds=()):
         hwnd = self.active()
+        # A non-activating tool can leave Windows without a foreground HWND
+        # throughout a click. Revalidate the player instead of losing the release.
+        if previous and not capture and (not hwnd or hwnd in overlay_hwnds):
+            hwnd = previous.hwnd
         if not hwnd or not self.visible(hwnd) or self.minimized(hwnd):
             return None
         pid = W.DWORD()

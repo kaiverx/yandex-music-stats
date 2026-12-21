@@ -151,6 +151,40 @@ class OverlayTests(unittest.TestCase):
         self.assertTrue(b.isVisible())
         self.assertFalse(p.isVisible())
 
+    def test_click_survives_windows_focus_gap(self):
+        o = self.o
+        fg = o.source = Foreground.__new__(Foreground)
+        fg.active = Mock(return_value=None)
+        fg.visible = Mock(return_value=True)
+        fg.minimized = Mock(return_value=False)
+        fg.owner = lambda h, p: setattr(p._obj, 'value', 12345)
+        fg.executable = lambda h, pid: 'YandexMusic.exe' if h == self.target.hwnd else 'Other.exe'
+        fg.client = fg.to_screen = fg.info = Mock(return_value=True)
+        fg.monitor = Mock(return_value=1)
+        with patch('window_target.screen_rect', return_value=self.target.area):
+            QTest.mousePress(o.bubble, Qt.LeftButton)
+            o.tick()
+            self.assertTrue(o.bubble.isVisible())
+            QTest.mouseRelease(o.bubble, Qt.LeftButton)
+            o.tick()
+            self.assertTrue(o.panel.isVisible())
+            fg.active.return_value = int(o.panel.winId())
+            o.tick()
+            self.assertTrue(o.panel.isVisible())
+            fg.active.return_value = 918273
+            o.tick()
+            self.assertFalse(o.panel.isVisible() or o.bubble.isVisible())
+            fg.active.return_value = None
+            o.tick()
+            self.assertIsNone(o.target)
+            fg.active.return_value = self.target.hwnd
+            o.tick()
+            self.assertTrue(o.bubble.isVisible())
+            fg.active.return_value = None
+            fg.minimized.return_value = True
+            o.tick()
+            self.assertFalse(o.bubble.isVisible())
+
     def test_stats_and_full_view(self):
         w = self.window
         w.db.ingest(sample())
