@@ -3,7 +3,7 @@ from collections import Counter, defaultdict
 from datetime import timedelta
 
 
-def statistics(rows, now, zone, period):
+def statistics(rows, now, zone, period, current=None):
     today = now.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
     start = {"all": None, "day": today, "week": today - timedelta(days=today.weekday()),
              "month": today.replace(day=1), "year": today.replace(month=1, day=1)}[period]
@@ -91,7 +91,17 @@ def statistics(rows, now, zone, period):
         if included(play["event"]["occurred_at"]):
             totals["open"] += 1
         finish(play)
-    return dict(**totals, unique_tracks=len(tracks), unique_artists=len(artists),
+    playing = None
+    if current and current.get('title'):
+        artist = current.get('artist') or ''
+        key = (artist, current['title'])
+        def rank(counts, value):
+            if not counts[value]:
+                return None
+            return next(i for i, (k, _) in enumerate(counts.most_common(), 1) if k == value)
+        playing = dict(title=key[1], artist=artist, track_rank=rank(tracks, key),
+                       artist_rank=rank(artists, artist), plays=tracks[key], artist_plays=artists[artist])
+    return dict(current=playing, **totals, unique_tracks=len(tracks), unique_artists=len(artists),
                 top_tracks=[dict(artist=a, title=t, count=n) for (a, t), n in tracks.most_common(30)],
                 top_artists=[dict(artist=a, count=n) for a, n in artists.most_common(30)],
                 new_tracks=new_tracks[-30:][::-1], new_artists=new_artists[-30:][::-1],

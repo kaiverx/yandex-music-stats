@@ -101,6 +101,24 @@ class OverlayTests(unittest.TestCase):
         QTest.mouseClick(widget, Qt.LeftButton)
         self.app.processEvents()
 
+    def test_year_current_and_favorite(self):
+        w = self.window
+        start = now() - timedelta(seconds=45)
+        for i in range(0, 45, 5):
+            w.agent.observe(track(), start + timedelta(seconds=i))
+        w.reload()
+        self.click(self.o.bubble)
+        panel = self.o.panel
+        self.click(panel.period_buttons[3])
+        self.click(panel.tabs[2])
+        self.assertEqual(panel.period, 'year')
+        self.assertEqual(panel.stats['current']['track_rank'], 1)
+        self.assertEqual(panel.stats['current']['artist_rank'], 1)
+        self.click(panel.like)
+        self.assertTrue(panel.stats['liked'])
+        self.click(panel.like)
+        self.assertFalse(panel.stats['liked'])
+
     def test_mouse_activation(self):
         import ctypes
         from PyQt5.QtCore import QByteArray

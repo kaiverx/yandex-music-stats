@@ -153,6 +153,6 @@ class Listener:
         self.prev=cur
         return len(edges)
 
-def summarize(rows,period='all',device='',at=None):
+def summarize(rows,period='all',device='',at=None,current=None):
     filtered=[e for e in rows if not device or device==e['device_id']]
-    return statistics(filtered,at or now(),None,period),filtered
+    return statistics(filtered,at or now(),None,period,current),filtered

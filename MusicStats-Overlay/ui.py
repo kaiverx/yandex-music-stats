@@ -270,7 +270,7 @@ class Window(QWidget):
         if k==5:self.overlay.refresh()
     def overlay_stats(self,period):
         if period not in self.overlay_cache:
-            self.overlay_cache[period]=summarize(self.observed_rows,period,'',self.observed_at)[0]
+            self.overlay_cache[period]=summarize(self.observed_rows,period,'',self.observed_at,self.agent.prev)[0]
         return self.overlay_cache[period]
     def show_summary(self,period):
         self.navigate(0)
@@ -305,7 +305,7 @@ class Window(QWidget):
             from datetime import datetime
             tick=datetime.fromisoformat(prev['at'])
             rows=rows+[dict(event_type='PLAYBACK_PAUSED',device_id=self.db.device,occurred_at=tick,synthetic=True)]
-        s,selected=summarize(rows,period,device,at)
+        s,selected=summarize(rows,period,device,at,prev)
         self.observed_rows,self.observed_at=rows,at
         self.overlay_cache={} if device else {period:s}
         self.overlay.refresh()
@@ -450,7 +450,40 @@ class Window(QWidget):
             p.blockSignals(True);p.kill();p.waitForFinished(1800);p.deleteLater()
         if self.agent.observe(None):self.pending=True
         self.switch.setText('Запустить сбор');self.live.clear();self.status.setText('Сбор выключен')
+    def background(self):
+        from PyQt5.QtWidgets import QSystemTrayIcon, QMenu
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            QApplication.setQuitOnLastWindowClosed(True)
+            self.show()
+            return
+        self.tray=QSystemTrayIcon(self.windowIcon(),self)
+        self.menu=QMenu(self)
+        self.menu.addAction('Настройки оверлея',self.settings_window)
+        self.menu.addAction('Завершить MusicStats',self.exit_desktop)
+        self.tray.setContextMenu(self.menu)
+        self.tray.setToolTip('MusicStats · Статистика Яндекс Музыки')
+        self.tray.activated.connect(lambda reason: self.settings_window()
+            if reason==QSystemTrayIcon.Trigger else None)
+        self.tray.show()
+        self.tray.showMessage('MusicStats','Открой Яндекс Музыку и нажми «Статистика». Настройки доступны в трее.')
+
+    def settings_window(self):
+        self.navigate(5)
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def exit_desktop(self):
+        self.exiting=True
+        if self.close():
+            QApplication.quit()
+        self.exiting=False
+
     def closeEvent(self,event):
+        if hasattr(self,'tray') and not getattr(self,'exiting',False):
+            event.ignore()
+            self.hide()
+            return
         if self.task and self.task.isRunning():
             QMessageBox.information(self,'Импорт','Дождись окончания переноса событий.');event.ignore();return
         self.overlay.shutdown();self.timer.stop();self.stop();self.db.close();event.accept()
@@ -469,7 +502,7 @@ def main():
     try:
         db=Store();w=Window(db)
         area=app.primaryScreen().availableGeometry()
-        if '--overlay' in sys.argv and w.overlay.enabled:w.showMinimized()
+        if '--overlay' in sys.argv and w.overlay.enabled:app.setQuitOnLastWindowClosed(False);w.background()
         elif area.width()<1220 or area.height()<840:w.showMaximized()
         else:w.show()
         app.exec_()

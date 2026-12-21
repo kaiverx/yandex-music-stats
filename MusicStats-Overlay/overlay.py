@@ -16,7 +16,7 @@ LIGHT = '#f6f7fc'
 GRAY = '#a4afc4'
 DARK = '#12151f'
 LINE = '#2c3343'
-PERIODS = [('Сегодня', 'day'), ('Неделя', 'week'), ('Месяц', 'month'), ('Всё время', 'all')]
+PERIODS = [('Сегодня', 'day'), ('Неделя', 'week'), ('Месяц', 'month'), ('Год', 'year'), ('Всё', 'all')]
 BUBBLE = (136, 42)
 CARD = (356, 452)
 FLAGS = Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
@@ -172,6 +172,7 @@ def control(parent, name, box, slot, kind='tab'):
 
 
 class StatsCard(Floating):
+    favorite = pyqtSignal()
     dismissed = pyqtSignal()
     full = pyqtSignal()
     changed = pyqtSignal(str, int)
@@ -186,16 +187,19 @@ class StatsCard(Floating):
         self.close_btn.setAccessibleName('Скрыть статистику')
         self.period_buttons = []
         for i, (name, code) in enumerate(PERIODS):
-            b = control(self, name, (18 + 80*i, 60, 80, 31),
+            b = control(self, name, (18 + 64*i, 60, 64, 31),
                         lambda _, key=code: self.changed.emit(key, self.rank))
             b.setCheckable(True)
             self.period_buttons.append(b)
         self.tabs = []
-        for i, (name, x, w) in enumerate([('Исполнители', 16, 124), ('Треки', 144, 70)]):
+        for i, (name, x, w) in enumerate([('Исполнители', 16, 124), ('Треки', 144, 70), ('Сейчас', 218, 120)]):
             b = control(self, name, (x, 240, w, 30),
                         lambda _, index=i: self.changed.emit(self.period, index), 'rank')
             b.setCheckable(True)
             self.tabs.append(b)
+        self.like = control(self, '♡  В избранное MusicStats', (18, 371, 320, 32),
+                            self.favorite.emit, 'link')
+        self.like.hide()
         self.link = control(self, 'Открыть MusicStats   ↗', (16, 411, 324, 32), self.full.emit, 'link')
         if parent is not None:
             self.close_btn.hide()
@@ -203,6 +207,8 @@ class StatsCard(Floating):
 
     def display(self, stats, period, rank):
         self.stats, self.period, self.rank = stats, period, rank
+        self.like.setVisible(rank == 2 and bool(stats.get('current')))
+        self.like.setText('♥  В избранном MusicStats' if stats.get('liked') else '♡  В избранное MusicStats')
         for b, (_, value) in zip(self.period_buttons, PERIODS):
             b.setChecked(value == period)
         for i, b in enumerate(self.tabs):
@@ -254,6 +260,19 @@ class StatsCard(Floating):
 
     def draw_ranking(self, p):
         s = self.stats
+        if self.rank == 2:
+            c = s.get('current')
+            if not c:
+                draw_text(p, (16, 300, 324, 40), 'Включи трек в Яндекс Музыке', 15, GRAY, False, Qt.AlignCenter)
+                return
+            for i, (name, pos, count) in enumerate([
+                    (c['title'], c['track_rank'], c['plays']),
+                    (c['artist'] or 'Исполнитель неизвестен', c['artist_rank'], c['artist_plays'])]):
+                y = 276 + i*47
+                draw_text(p, (18, y, 320, 23), name, 15, LIGHT, True)
+                label = f'№ {pos}  ·  Прослушиваний — {count}' if pos else 'Вне рейтинга за этот период'
+                draw_text(p, (18, y+22, 320, 21), label, 13, MINT)
+            return
         items = s['top_tracks' if self.rank else 'top_artists'][:3]
         draw_text(p, (237, 241, 97, 28), 'Топ-3', 12, GRAY, False, Qt.AlignRight)
         if not items:
@@ -290,7 +309,7 @@ class Overlay(QObject):
         self.period = self.settings.value('period', 'day')
         if self.period not in dict(PERIODS).values():
             self.period = 'day'
-        self.rank = int(self.settings.value('rank', '0') == '1')
+        self.rank = {'0':0, '1':1, '2':2}.get(self.settings.value('rank', '2'), 2)
         self.bound = self.settings.value('executable', '')
         self.x, self.y = self.coord('x'), self.coord('y')
         self.enabled = self.settings.value('enabled', '1') != '0'
@@ -304,6 +323,7 @@ class Overlay(QObject):
         self.bubble.dropped.connect(self.save_position)
         for card in (self.panel, self.preview):
             card.changed.connect(self.select)
+            card.favorite.connect(self.toggle_like)
             card.full.connect(self.open_main)
         self.panel.dismissed.connect(self.panel.hide)
         switch.setCheckable(True)
@@ -351,9 +371,29 @@ class Overlay(QObject):
         self.settings.setValue('rank', str(rank))
         self.refresh()
 
+    def favorite_key(self, current):
+        import hashlib, json
+        data = json.dumps([current['artist'], current['title']]).encode()
+        return 'favorites/' + hashlib.sha256(data).hexdigest()
+
+    def toggle_like(self):
+        current = self.host.overlay_stats(self.period).get('current')
+        if current:
+            key = self.favorite_key(current)
+            if self.settings.contains(key):
+                self.settings.remove(key)
+            else:
+                self.settings.setValue(key, current['artist'] + ' — ' + current['title'])
+            self.refresh()
+
+    def card_stats(self):
+        stats = self.host.overlay_stats(self.period)
+        current = stats.get('current')
+        return dict(stats, liked=bool(current and self.settings.contains(self.favorite_key(current))))
+
     def refresh(self):
         if self.panel.isVisible() or self.preview.isVisibleTo(self.host):
-            stats = self.host.overlay_stats(self.period)
+            stats = self.card_stats()
             for card in (self.preview, self.panel):
                 card.display(stats, self.period, self.rank)
 
@@ -396,6 +436,12 @@ class Overlay(QObject):
                 self.configure()
             else:
                 self.message.setText('Не получилось выбрать окно. Повтори привязку и переключись на плеер.')
+        # Windows can transfer foreground to a tool window on mouse-down.
+        # Keep it alive until the release reaches the button.
+        if self.target and isinstance(self.source, Foreground):
+            active = self.source.active()
+            if any(w.isVisible() and int(w.winId()) == active for w in (self.bubble, self.panel)):
+                return
         target = self.source.read(screens, self.bound)
         if target is None or target.area.width() < BUBBLE[0]+16 or target.area.height() < BUBBLE[1]+16:
             if self.target:
@@ -435,7 +481,7 @@ class Overlay(QObject):
         if panel is not None and (expand or self.panel.isVisible()):
             self.panel.move(panel.topLeft())
             if expand:
-                self.panel.display(self.host.overlay_stats(self.period), self.period, self.rank)
+                self.panel.display(self.card_stats(), self.period, self.rank)
                 self.panel.show()
                 self.panel.raise_()
 
